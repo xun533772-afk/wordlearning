@@ -33,15 +33,16 @@ const write = (key, value) => {try {localStorage.setItem(key, JSON.stringify(val
 let progress = read('wordmoments-progress', {}), notes = read('wordmoments-notes', []), wordIndex = 0, phraseIndex = 0, recognition = null;
 if (progress.date !== today()) progress = {date:today(), spelling:false, speaking:false, notes:false};
 function updateProgress(){const count = ['spelling','speaking','notes'].filter(k => progress[k]).length; $('progressCount').textContent=count; $('progressRing').style.background=`conic-gradient(#d7e8c6 ${count*120}deg,#ffffff36 0deg)`; $('progressText').textContent=count===0?'完成一个练习，开启今天的学习吧':count===3?'太棒了，今天的三项练习都完成啦！':`已经完成 ${count} 项练习，继续保持好节奏`;}
-function complete(type){if(progress.date!==today()) progress={date:today(),spelling:false,speaking:false,notes:false}; progress[type]=true; write('wordmoments-progress',progress); updateProgress()}
+function complete(type){if (type !== 'spelling' && typeof recordActivity === 'function') recordActivity(); if(progress.date!==today()) progress={date:today(),spelling:false,speaking:false,notes:false}; progress[type]=true; write('wordmoments-progress',progress); updateProgress()}
 let enteredSpelling = false;
-function openView(name){updateStudyStats(); const prior = document.querySelector('.view.active')?.id; if (name === 'spelling' && prior !== 'spellingView') { if (enteredSpelling) startLearningRound(); enteredSpelling = true; } if (name === 'review' && prior !== 'reviewView') startReview(); if(recognition){recognition.abort();recognition=null;$('recordButton').classList.remove('recording');$('recordStatus').textContent='点击开始跟读'} document.querySelectorAll('.view').forEach(el=>el.classList.toggle('active',el.id===`${name}View`));document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.open===name));window.scrollTo(0,0)}
+function openView(name){if (typeof updateExperience === 'function') updateExperience(); updateStudyStats(); const prior = document.querySelector('.view.active')?.id; if (name === 'spelling' && prior !== 'spellingView') { if (enteredSpelling) startLearningRound(); enteredSpelling = true; } if (name === 'review' && prior !== 'reviewView') startReview(); if(recognition){recognition.abort();recognition=null;$('recordButton').classList.remove('recording');$('recordStatus').textContent='点击开始跟读'} document.querySelectorAll('.view').forEach(el=>el.classList.toggle('active',el.id===`${name}View`));document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.open===name));window.scrollTo(0,0)}
 document.querySelectorAll('[data-open]').forEach(el=>el.addEventListener('click',()=>openView(el.dataset.open)));
 function speak(text){if(!('speechSynthesis' in window)){alert('当前浏览器不支持语音播放。');return} speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(text);utterance.lang='en-US';utterance.rate=.85;speechSynthesis.speak(utterance)}
 let level = read('wordmoments-level', 'workplace');
 if (!VOCABULARY[level]) level = 'workplace';
 let wrongWords = read('wordmoments-wrong', {}), reviewMode = false, pool = [], checkedCorrect = false;
-let learningRecorded = false, roundFinished = false;
+let learningRecorded = false, roundFinished = false, favoritesMode = false;
+let favorites = read('wordmoments-favorites', {}); if (!favorites || typeof favorites !== 'object' || Array.isArray(favorites)) favorites = {};
 function updateScenes() { const select = $('sceneSelect'); select.replaceChildren(); const add = (value, label) => { const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option); }; add('all', '全部场景'); [...new Set(VOCABULARY.workplace.map(w => w[3]).filter(Boolean))].forEach(scene => add(scene, scene)); }
 updateScenes();
 $('levelSelect').value = level;
@@ -51,7 +52,7 @@ function renderWord() {
   const list = VOCABULARY[level];
   $('libraryCount').textContent = `当前词库 ${list.length} 词 · 内容持续扩充中`;
   $('reviewToggle').textContent = `${reviewMode ? '返回全部单词' : '错词复习'} · ${Object.keys(wrongWords).filter(k => k.startsWith(level + ':')).length}`;
-  $('wordMode').textContent = reviewMode ? '错词复习' : '单词练习';
+  $('wordMode').textContent = reviewMode ? '错词复习' : favoritesMode ? '收藏练习' : '单词练习';
   const word = roundFinished ? null : pool[wordIndex];
   $('wordIndex').textContent = pool.length ? `本轮 ${roundFinished ? pool.length : wordIndex + 1} / ${pool.length}` : '0 / 0';
   $('wordMeaning').textContent = word ? word[1] : (roundFinished ? '本轮学习完成！' : '暂无待练单词');
@@ -59,11 +60,12 @@ function renderWord() {
   $('letterCount').textContent = word ? `共 ${Array.from(word[0]).filter(c => /[a-z]/i.test(c)).length} 个字母` : '';
   $('wordExample').textContent = '';
   checkedCorrect = false; $('spellingInput').value = ''; $('spellingFeedback').textContent = ''; $('spellingFeedback').classList.remove('error');
+  if (typeof refreshFavorite === 'function') refreshFavorite(word);
   $('checkWord').disabled = $('wordSound').disabled = !word; $('spellingInput').disabled = !word; $('nextWord').disabled = !word && !roundFinished; $('nextWord').textContent = roundFinished ? '开始新一轮 ↗' : '换一个单词 ↗';
 }
-$('levelSelect').onchange = () => { level = $('levelSelect').value; write('wordmoments-level', level); reviewMode = false; $('sceneSelect').value = 'all'; updatePool(); };
+$('levelSelect').onchange = () => { level = $('levelSelect').value; write('wordmoments-level', level); reviewMode = false; favoritesMode = false; $('sceneSelect').value = 'all'; updatePool(); };
 $('sceneSelect').onchange = updatePool;
-$('reviewToggle').onclick = () => { reviewMode = !reviewMode; updatePool(); };
+$('reviewToggle').onclick = () => { reviewMode = !reviewMode; favoritesMode = false; updatePool(); };
 $('wordSound').onclick = () => { if (pool[wordIndex]) speak(pool[wordIndex][0]); };
 $('checkWord').onclick = () => {
   const word = pool[wordIndex]; if (!word) return;
@@ -148,18 +150,18 @@ function recordLearning(word) {
   const id = wordId(level, word), now = Date.now(), old = studyRecords[id];
   const record = old ? {...old, learnCount:(old.learnCount || 0) + 1, lastLearnedAt:now} : {id, level, word:word[0], meaning:word[1], learnCount:1, reviewCount:0, firstLearnedAt:now, lastLearnedAt:now, lastReviewedAt:null, nextReviewAt:now, streak:0, mastery:'unfamiliar', history:[]};
   if (!saveRecords({...studyRecords, [id]:record})) return false;
-  learningRecorded = true; sessionSave(); return true;
+  learningRecorded = true; sessionSave(); if (typeof recordActivity === 'function') recordActivity(); return true;
 }
-function sessionSave() { try { sessionStorage.setItem('wordmoments-learning-round', JSON.stringify({level, scene:$('sceneSelect').value, reviewMode, words:pool.map(w => w[0]), wordIndex, roundFinished, learningRecorded})); } catch {} }
+function sessionSave() { try { sessionStorage.setItem('wordmoments-learning-round', JSON.stringify({level, scene:$('sceneSelect').value, reviewMode, favoritesMode, words:pool.map(w => w[0]), wordIndex, roundFinished, learningRecorded})); } catch {} }
 function updateLastWord() { if (!pool[wordIndex] || roundFinished) return; lastLearningWord = wordId(level, pool[wordIndex]); try { localStorage.setItem('wordmoments-last-learning', JSON.stringify(lastLearningWord)); } catch {} }
-function eligibleWords() { const scene = $('sceneSelect').value; return VOCABULARY[level].filter(w => (level !== 'workplace' || scene === 'all' || w[3] === scene) && (!reviewMode || wrongWords[keyFor(w)])); }
+function eligibleWords() { const scene = $('sceneSelect').value; return VOCABULARY[level].filter(w => (level !== 'workplace' || scene === 'all' || w[3] === scene) && (!reviewMode || wrongWords[keyFor(w)]) && (!favoritesMode || favorites[wordId(level, w)])); }
 function startLearningRound() { pool = shuffled(eligibleWords(), lastLearningWord); wordIndex = 0; roundFinished = false; learningRecorded = false; updateLastWord(); sessionSave(); renderWord(); }
 function restoreLearningRound() {
   try {
     const saved = JSON.parse(sessionStorage.getItem('wordmoments-learning-round'));
-    if (!saved || saved.level !== level || saved.scene !== $('sceneSelect').value || saved.reviewMode !== reviewMode || !Array.isArray(saved.words)) return false;
-    const eligible = reviewMode ? VOCABULARY[level].filter(w => level !== 'workplace' || $('sceneSelect').value === 'all' || w[3] === $('sceneSelect').value) : eligibleWords(), byWord = new Map(eligible.map(w => [w[0],w]));
-    if ((!reviewMode && saved.words.length !== eligible.length) || new Set(saved.words).size !== saved.words.length || saved.words.some(w => !byWord.has(w))) return false;
+    if (!saved || saved.level !== level || saved.scene !== $('sceneSelect').value || (!!saved.reviewMode !== reviewMode || !!saved.favoritesMode !== favoritesMode) || !Array.isArray(saved.words)) return false;
+    const eligible = (reviewMode || favoritesMode) ? VOCABULARY[level].filter(w => level !== 'workplace' || $('sceneSelect').value === 'all' || w[3] === $('sceneSelect').value) : eligibleWords(), byWord = new Map(eligible.map(w => [w[0],w]));
+    if ((!reviewMode && !favoritesMode && saved.words.length !== eligible.length) || new Set(saved.words).size !== saved.words.length || saved.words.some(w => !byWord.has(w))) return false;
     if (!Number.isInteger(saved.wordIndex) || saved.wordIndex < 0 || saved.wordIndex >= Math.max(1,saved.words.length)) return false;
     pool = saved.words.map(w => byWord.get(w)); wordIndex = saved.wordIndex; roundFinished = !!saved.roundFinished; learningRecorded = !!saved.learningRecorded; return true;
   } catch { return false; }
@@ -199,10 +201,10 @@ document.querySelectorAll('[data-rating]').forEach(button => button.addEventList
   const interval = rating === 'again' ? 10 * 60000 : rating === 'hard' ? 86400000 : [1, 3, 7, 14, 30, 60, 120][Math.min(streak-1, 6)] * 86400000;
   const record = {...old, reviewCount:(old.reviewCount || 0)+1, lastReviewedAt:now, nextReviewAt:now+interval, streak, mastery:streak >= 3 ? 'mastered' : 'unfamiliar', history:[...(old.history || []), {rating, at:now}]};
   if (!saveRecords({...studyRecords, [id]:record})) { reviewLocked = false; return; }
-  reviewPosition++; renderReview(); reviewTimer = setTimeout(() => { reviewLocked = false; }, 350);
+  if (typeof recordActivity === 'function') recordActivity(); reviewPosition++; renderReview(); reviewTimer = setTimeout(() => { reviewLocked = false; }, 350);
 }));
 function initializeStudy() {
-  try { const saved = JSON.parse(sessionStorage.getItem('wordmoments-learning-round')); if (saved && saved.level === level) { if ([...$('sceneSelect').options].some(option => option.value === saved.scene)) $('sceneSelect').value = saved.scene; reviewMode = !!saved.reviewMode; } } catch {}
+  try { const saved = JSON.parse(sessionStorage.getItem('wordmoments-learning-round')); if (saved && saved.level === level) { if ([...$('sceneSelect').options].some(option => option.value === saved.scene)) $('sceneSelect').value = saved.scene; reviewMode = !!saved.reviewMode; favoritesMode = !!saved.favoritesMode; } } catch {}
   $('sceneSelect').hidden = $('sceneLabel').hidden = level !== 'workplace';
   if (!restoreLearningRound()) startLearningRound(); else { updateLastWord(); renderWord(); }
   updateStudyStats();
