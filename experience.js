@@ -52,7 +52,7 @@ if(colorMedia.addEventListener)colorMedia.addEventListener('change',applyPrefere
 $('settingsOpen').onclick=()=>{ if(typeof $('settingsDialog').showModal==='function') $('settingsDialog').showModal(); else $('settingsDialog').setAttribute('open',''); };
 $('settingsClose').onclick=()=>{ if(typeof $('settingsDialog').close==='function') $('settingsDialog').close(); else $('settingsDialog').removeAttribute('open'); };
 document.addEventListener('keydown',e=>{ if(e.key==='Escape' && preferences.focus && !$('settingsDialog').open){savePreferences({...preferences,focus:false});return} if(!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.isComposing || e.target.closest('input,textarea,select,[contenteditable="true"]'))return; const names=['home','spelling','review','speaking','notes']; const idx=Number(e.key)-1;if(idx>=0&&idx<names.length){e.preventDefault();openView(names[idx])} });
-const backupKeys=['wordmoments-progress','wordmoments-notes','wordmoments-wrong','wordmoments-level','wordmoments-study-v1','wordmoments-favorites',ACTIVITY_KEY,PREF_KEY,'wordmoments-hide-install'];
+const backupKeys=['wordmoments-progress','wordmoments-notes','wordmoments-wrong','wordmoments-level','wordmoments-study-v1','wordmoments-favorites',ACTIVITY_KEY,PREF_KEY,'wordmoments-hide-install','wordmoments-songs-v1'];
 $('exportData').onclick=()=>{ try { const data={}; for(const key of backupKeys){const raw=localStorage.getItem(key);if(raw!==null)data[key]=JSON.parse(raw)} const blob=new Blob([JSON.stringify({format:'word-moments-backup',version:1,exportedAt:new Date().toISOString(),data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`词间备份-${today()}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('backupStatus').textContent='备份文件已生成，请妥善保存。'; } catch { $('backupStatus').textContent='导出失败，请检查浏览器存储。'; } };
 $('importData').onclick=()=>$('backupFile').click();
 function validMap(value) { return value && typeof value==='object' && !Array.isArray(value); }
@@ -64,6 +64,7 @@ function validateBackup(data) {
   for(const [id,r] of Object.entries(data['wordmoments-study-v1']||{}))if(!validMap(r)||r.id!==id||typeof r.word!=='string'||typeof r.meaning!=='string'||typeof r.level!=='string'||!Array.isArray(r.history)||r.history.some(h=>!validMap(h)||!Number.isFinite(h.at)||!['known','hard','again'].includes(h.rating))||!Number.isFinite(r.nextReviewAt))throw Error('学习记录格式无效');
   for(const key of ['wordmoments-wrong','wordmoments-favorites'])for(const v of Object.values(data[key]||{}))if(v!==true)throw Error('词本格式无效');
   for(const [day,count] of Object.entries(data[ACTIVITY_KEY]||{}))if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(count)||count<0)throw Error('日历数据格式无效');
+  if('wordmoments-songs-v1' in data && (!Array.isArray(data['wordmoments-songs-v1']) || data['wordmoments-songs-v1'].some(s=>!validMap(s)||typeof s.id!=='string'||typeof s.title!=='string'||typeof s.notes!=='string'||!Number.isFinite(s.updatedAt))))throw Error('歌曲笔记格式无效');
   if('wordmoments-level' in data && typeof data['wordmoments-level']!=='string')throw Error('词库设置格式无效');
   if('wordmoments-hide-install' in data && typeof data['wordmoments-hide-install']!=='boolean')throw Error('引导设置格式无效');
 }
@@ -78,6 +79,7 @@ function buildMerged(data) {
     else if(key==='wordmoments-wrong'||key==='wordmoments-favorites')out[key]={...old,...incoming};
     else if(key===ACTIVITY_KEY){out[key]={...old};for(const [day,count] of Object.entries(incoming))out[key][day]=Math.max(Number(old[day])||0,count);}
     else if(key==='wordmoments-notes'){const ids=new Set(old.map(n=>n.id)), values=new Set(old.map(n=>JSON.stringify([n.text,n.date])));out[key]=old.slice();for(const n of incoming){const fingerprint=JSON.stringify([n.text,n.date]);if(values.has(fingerprint))continue;let id=n.id;while(ids.has(id))id+=`-import`;out[key].push({...n,id});ids.add(id);values.add(fingerprint);}}
+    else if(key==='wordmoments-songs-v1'){if(!Array.isArray(old))throw Error('当前歌曲笔记格式无效');out[key]=old.slice();const ids=new Set(old.map(s=>s.id));for(const s of incoming){if(out[key].some(x=>(x.id===s.id||x.id.startsWith(s.id+'-import'))&&x.title===s.title&&x.notes===s.notes&&x.updatedAt===s.updatedAt))continue;let id=s.id;while(ids.has(id))id+='-import';out[key].push({...s,id});ids.add(id);}}
     else if(key==='wordmoments-progress' && old.date===incoming.date)out[key]={...incoming,...old,spelling:!!(old.spelling||incoming.spelling),speaking:!!(old.speaking||incoming.speaking),notes:!!(old.notes||incoming.notes)};
     else out[key]=old;
   }return out;

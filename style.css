@@ -294,3 +294,25 @@ body,.app { background:var(--wm-bg);color:var(--wm-ink); }
 .listen-button svg { width:16px;height:16px;vertical-align:middle;margin-right:4px; }
 .settings-panel summary,.primary-button,.delete-note { min-height:44px; }
 .delete-note { min-width:44px; }
+
+/* Song practice */
+.song-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+.song-card, .song-library { min-width:0; }
+.song-header { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.song-action,.song-list-open,.song-list-delete { min-height:44px; border:0; background:transparent; color:var(--wm-accent); font-weight:700; }
+.song-label { display:block; margin:15px 0 7px; font-size:13px; font-weight:700; }
+.song-file { width:100%; height:auto; min-height:44px; padding:9px; font-size:12px; }
+#songPlayer { display:block; width:100%; margin:12px 0; }
+.song-options { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:13px; }
+.song-options select { min-height:44px; padding:6px 10px; border:1px solid var(--wm-border); border-radius:10px; background:var(--wm-surface); color:var(--wm-ink); }
+.song-loop { display:flex; align-items:center; gap:7px; min-height:44px; }
+.song-loop input { width:20px; height:20px; accent-color:var(--wm-accent); }
+#songNotes { width:100%; min-height:140px; resize:vertical; padding:12px; border:1px solid var(--wm-border); border-radius:11px; background:var(--wm-bg); color:var(--wm-ink); line-height:1.6; }
+#saveSong { margin-top:12px; }
+.song-muted { font-size:12px; line-height:1.6; color:var(--wm-muted); overflow-wrap:anywhere; }
+.song-library h2 { margin:0 0 8px; font-size:17px; }
+.song-list-row { display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px solid var(--wm-border); }
+.song-list-open { flex:1; min-width:0; text-align:left; overflow-wrap:anywhere; }
+.song-list-delete { min-width:48px; color:var(--wm-muted); }
+@media (min-width:960px) { .song-layout { grid-template-columns:minmax(0,1.3fr) minmax(230px,.7fr); align-items:start; } }
+@media (max-width:699px) { .bottom-nav { padding-left:6px; padding-right:6px; } .nav-item { min-width:44px; } }
